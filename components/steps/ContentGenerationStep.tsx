@@ -1,12 +1,13 @@
 
-import React, { useState, useEffect } from 'react';
-import { BookOutline, Chapter } from '../../types';
+import React, { useState } from 'react';
+import { BookOutline } from '../../types';
 import Button from '../shared/Button';
 import Card from '../shared/Card';
 import { SparklesIcon, PhotoIcon, BookOpenIcon, ArrowPathIcon, PencilSquareIcon, XIcon, AcademicCapIcon } from '../icons';
 import LoadingSpinner from '../shared/LoadingSpinner';
 import Modal from '../shared/Modal';
 import ProofreadingPane from './content/ProofreadingPane';
+import { syncEditorDraft, type EditorSyncState } from './content/editorDraft';
 import * as geminiService from '../../services/geminiService';
 
 interface ContentGenerationStepProps {
@@ -48,8 +49,7 @@ const ContentGenerationStep: React.FC<ContentGenerationStepProps> = ({
   onUpdateChapterStyle,
 }) => {
   const [activeChapterIndex, setActiveChapterIndex] = useState<number | null>(0);
-  const [editedContent, setEditedContent] = useState<string>('');
-  
+
   // State for Guided Regeneration Modal
   const [isGuidanceModalOpen, setIsGuidanceModalOpen] = useState(false);
   const [guidanceInstructions, setGuidanceInstructions] = useState('');
@@ -61,21 +61,23 @@ const ContentGenerationStep: React.FC<ContentGenerationStepProps> = ({
   const [isApplyingCritique, setIsApplyingCritique] = useState(false);
 
   const activeChapter = activeChapterIndex !== null && outline ? outline.tableOfContents[activeChapterIndex] : null;
-
-  useEffect(() => {
-    if (activeChapter) {
-      setEditedContent(activeChapter.content || '');
-    } else if (outline && outline.tableOfContents.length > 0) {
-        // Default to the first chapter if nothing is selected
-        setActiveChapterIndex(0);
-    }
-  }, [activeChapter, outline]);
-
-   useEffect(() => {
-    if (activeChapter?.content) {
-      setEditedContent(activeChapter.content);
-    }
-  }, [activeChapter?.content]);
+  const storedContent = activeChapter?.content ?? '';
+  const [editorSync, setEditorSync] = useState<EditorSyncState>({
+    chapterIndex: activeChapterIndex,
+    storedContent,
+    draft: storedContent,
+  });
+  // Reload the textarea only when the selected chapter or its stored text
+  // changes. Other outline replacements (bible, style, image prompt) must
+  // leave unsaved keystrokes in place. See editorDraft.ts.
+  const syncedEditor = syncEditorDraft(editorSync, { chapterIndex: activeChapterIndex, storedContent });
+  if (syncedEditor !== editorSync) {
+    setEditorSync(syncedEditor);
+  }
+  const editedContent = syncedEditor.draft;
+  const setEditedContent = (draft: string) => {
+    setEditorSync((prev) => (prev.draft === draft ? prev : { ...prev, draft }));
+  };
 
   const handleSave = () => {
     if (activeChapterIndex !== null) {
