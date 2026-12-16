@@ -14,6 +14,7 @@ import {
   shortCache,
 } from './tokenOptimizer';
 import { isGatewayActive, generateTextViaGateway, generateTextStreamViaGateway } from './gatewayService';
+import { applyRegeneratedOutline } from './outlineRegen';
 
 
 let aiInstance: GoogleGenAI | null = null;
@@ -517,7 +518,7 @@ export const regenerateFullBookWithFeedback = async (currentOutline: BookOutline
      const prompt = compactText(`Regenerate the book outline and summaries based on this feedback: "${truncateToTokenBudget(feedback, 150)}".
      Current Title: ${currentOutline.title}
      Current Outline: ${JSON.stringify(outlineCompact)}
-     Return updated JSON with title, subtitle, and tableOfContents (empty content).`);
+     Return updated JSON with title, subtitle, and tableOfContents (chapter, title, summary only). Do not include chapter body text.`);
      recordTokenUsage('regenerateFullBookWithFeedback', prompt);
      
      const response = await callWithRetry<GenerateContentResponse>(() => getAi().models.generateContent({
@@ -546,15 +547,9 @@ export const regenerateFullBookWithFeedback = async (currentOutline: BookOutline
         }
     }));
     const newOutline = JSON.parse(response.text || '{}');
-    return {
-        ...newOutline,
-        tableOfContents: newOutline.tableOfContents.map((c: any) => ({
-            ...c,
-            content: '', // Clear content
-            isGeneratingPrompt: false,
-            isGeneratingImage: false
-        }))
-    };
+    // The model returns titles and summaries only. Reattach stored prose,
+    // illustrations, and the story bible instead of saving empty chapters.
+    return applyRegeneratedOutline(currentOutline, newOutline);
 };
 
 

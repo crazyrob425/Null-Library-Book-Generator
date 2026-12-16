@@ -497,7 +497,7 @@ ${marketingInfo.keywords.join(', ')}
             
             <div className="mt-6 pt-6 border-t border-slate-700">
                 <h4 className="font-semibold text-violet-400 text-center">Regenerate with Feedback</h4>
-                 <p className="text-xs text-slate-400 text-center mb-4">Provide notes to the AI Grand Master for a complete rewrite of the manuscript.</p>
+                 <p className="text-xs text-slate-400 text-center mb-4">Revise titles and chapter summaries from your notes. Written chapters, illustrations, and the story bible stay in place.</p>
                 <textarea
                     value={regenerationFeedback}
                     onChange={(e) => setRegenerationFeedback(e.target.value)}
@@ -515,7 +515,7 @@ ${marketingInfo.keywords.join(', ')}
                         ) : (
                             <>
                                 <ArrowPathIcon className="w-5 h-5" />
-                                Regenerate Full Manuscript
+                                Regenerate Outline
                             </>
                         )}
                     </Button>
