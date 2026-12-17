@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { BookOutline, AuthorProfile, KdpMarketingInfo, KdpAutomationPayload, MarketReport, Chapter, AiContentDisclosure, emptyAiContentDisclosure } from '../../types';
 import * as geminiService from '../../services/geminiService';
 import generateEpub from '../../services/epubGenerator';
+import { escapeHtml, sanitizeMarketingHtml } from '../../services/htmlSanitize';
 import Card from '../shared/Card';
 import Button from '../shared/Button';
 import LoadingSpinner from '../shared/LoadingSpinner';
@@ -147,12 +148,12 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
     
     let metadataHtml = '';
     for (const [key, value] of Object.entries(metadata)) {
-        const id = key.toLowerCase().replace(/\s/g, '-');
+        const id = key.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'field';
         const textToCopy = Array.isArray(value) ? value.join(', ') : value;
         metadataHtml += `
             <div>
-                <h3>${key}</h3>
-                <code id="${id}">${textToCopy}</code>
+                <h3>${escapeHtml(key)}</h3>
+                <code id="${id}">${escapeHtml(textToCopy)}</code>
                 <button onclick="navigator.clipboard.writeText(document.getElementById('${id}').innerText)">Copy</button>
             </div>
         `;
@@ -160,7 +161,7 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
 
     return `
         <!DOCTYPE html><html><head><title>KDP Publishing Guide</title><style>${guideCss}</style></head><body>
-        <h1>KDP Publishing Guide: ${outline?.title}</h1>
+        <h1>KDP Publishing Guide: ${escapeHtml(outline?.title ?? '')}</h1>
         <p>Follow these steps to publish your book on Amazon KDP. Use the copy buttons for quick and accurate data entry.</p>
         <h2>Step 1: eBook Details</h2>
         <p>Navigate to the "<a href="https://kdp.amazon.com/en_US/bookshelf" target="_blank">Kindle eBook Details</a>" tab in your KDP dashboard. Fill in the fields using the data below.</p>
@@ -563,7 +564,7 @@ ${marketingInfo.keywords.join(', ')}
                         </div>
                         <div 
                             className="text-sm text-slate-300 bg-slate-800 p-3 rounded-md mt-1 prose prose-sm prose-invert max-w-none"
-                            dangerouslySetInnerHTML={{ __html: kdpMarketingInfo.longDescription }}
+                            dangerouslySetInnerHTML={{ __html: sanitizeMarketingHtml(kdpMarketingInfo.longDescription) }}
                         />
                     </div>
                      <div>
