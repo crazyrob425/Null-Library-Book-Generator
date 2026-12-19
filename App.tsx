@@ -1237,6 +1237,26 @@ function App() {
 
         {renderCurrentStep()}
       </main>
+
+      <footer className="text-center mt-4 mb-16 flex justify-center gap-4 pb-8">
+        {currentStep > AppStep.MarketResearch && (
+          <button
+            onClick={() => setCurrentStep(s => s - 1)}
+            className="text-slate-400 hover:text-white transition-colors"
+          >
+            &larr; Back
+          </button>
+        )}
+        {currentStep < AppStep.Review && (
+          <button
+            onClick={() => setCurrentStep(s => s + 1)}
+            disabled={!canProceed()}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-6 rounded-md transition-colors disabled:bg-slate-600 disabled:cursor-not-allowed"
+          >
+            Next Step &rarr;
+          </button>
+        )}
+      </footer>
       
        {/* Modals */}
       {isAuthorModalOpen && (
