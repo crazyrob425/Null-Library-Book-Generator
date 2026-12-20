@@ -1,9 +1,10 @@
 
 
 import React, { useState, useEffect } from 'react';
-import { BookOutline, AuthorProfile, KdpMarketingInfo, KdpAutomationPayload, MarketReport, Chapter, AiContentDisclosure, emptyAiContentDisclosure } from '../../types';
+import { BookOutline, AuthorProfile, KdpMarketingInfo, KdpAutomationPayload, MarketReport, AiContentDisclosure, emptyAiContentDisclosure } from '../../types';
 import * as geminiService from '../../services/geminiService';
 import generateEpub from '../../services/epubGenerator';
+import { cloneOutlineForPackaging, assertManuscriptComplete } from '../../services/manuscriptPackaging';
 import Card from '../shared/Card';
 import Button from '../shared/Button';
 import LoadingSpinner from '../shared/LoadingSpinner';
@@ -273,26 +274,9 @@ ${marketingInfo.keywords.join(', ')}
 
     try {
         // --- 1. Finalize Outline ---
-        let finalOutline = JSON.parse(JSON.stringify(outline));
-        const findLastIndex = (arr: any[], predicate: (val: any) => boolean) => arr.map(predicate).lastIndexOf(true);
-        let lastCompletedIndex = findLastIndex(finalOutline.tableOfContents, (ch: Chapter) => !!ch.content);
-
-        if (lastCompletedIndex === -1) {
-            // No content at all. Generate content for Chapter 1.
-            const content = await geminiService.generateChapterContent(finalOutline.tableOfContents[0].title, finalOutline.tableOfContents[0].summary, '1-2 pages (short)');
-            finalOutline.tableOfContents[0].content = content;
-            lastCompletedIndex = 0;
-        }
-        
-        const lastChapter = finalOutline.tableOfContents[lastCompletedIndex];
-        
-        // Only add an ending if the book is not the last chapter in the original outline
-        if (lastCompletedIndex < outline.tableOfContents.length - 1) {
-            const ending = await geminiService.generateQuickEnding(finalOutline.title, finalOutline.subtitle, lastChapter.content);
-            lastChapter.content += `\n\n${ending}`;
-        }
-        
-        finalOutline.tableOfContents = finalOutline.tableOfContents.slice(0, lastCompletedIndex + 1);
+        // Package the full manuscript. Dropping unfinished later chapters, or
+        // appending a synthetic ending, silently ships a truncated book.
+        const finalOutline = cloneOutlineForPackaging(outline);
 
         // --- 2. Ensure Cover ---
         let finalCoverUrl = bookCoverUrl;
@@ -319,7 +303,8 @@ ${marketingInfo.keywords.join(', ')}
 
     } catch (e) {
         console.error("Failed to create smart package:", e);
-        alert("An error occurred while preparing your package. Please check the console.");
+        const message = e instanceof Error ? e.message : "An error occurred while preparing your package. Please check the console.";
+        alert(message.startsWith('Cannot package:') ? message : "An error occurred while preparing your package. Please check the console.");
     } finally {
         setIsPreparingPackage(false);
     }
@@ -336,6 +321,7 @@ ${marketingInfo.keywords.join(', ')}
     }
     setIsPreparingAutomation(true);
     try {
+      assertManuscriptComplete(outline);
       const epubBlob = await generateEpub(outline, displayProfile, bookCoverUrl);
       onStartKdpAutomation({
         outline,
@@ -347,7 +333,8 @@ ${marketingInfo.keywords.join(', ')}
       });
     } catch (e) {
       console.error("Failed to prepare data for automation:", e);
-      alert("An error occurred while preparing your book for automation.");
+      const message = e instanceof Error ? e.message : "An error occurred while preparing your book for automation.";
+      alert(message.startsWith('Cannot package:') ? message : "An error occurred while preparing your book for automation.");
     } finally {
       setIsPreparingAutomation(false);
     }
@@ -674,7 +661,7 @@ ${marketingInfo.keywords.join(', ')}
                      )}
                  </Button>
              </div>
-             <p className="text-xs text-slate-400 text-center mt-3">If any content or assets are missing, the AI will generate them before packaging.</p>
+             <p className="text-xs text-slate-400 text-center mt-3">Every chapter needs written content before the publishing kit or automation can run. Missing cover or marketing assets are generated first.</p>
         </Card>
 
 

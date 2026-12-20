@@ -2,6 +2,7 @@
 import { BookOutline, AuthorProfile } from '../types';
 import { marked } from 'marked';
 import he from 'he';
+import { assertManuscriptComplete } from './manuscriptPackaging';
 
 // Configure marked for clean, safe HTML output
 marked.setOptions({
@@ -37,6 +38,7 @@ const generateEpub = async (outline: BookOutline, author: AuthorProfile, coverUr
     if (!outline || !outline.tableOfContents?.length) {
         throw new Error('Cannot generate EPUB: book outline is missing or has no chapters.');
     }
+    assertManuscriptComplete(outline);
 
     // Dynamic import of the browser bundle to keep bundle splitting clean
     const epubModule = await import('epub-gen-memory/bundle');
@@ -44,18 +46,13 @@ const generateEpub = async (outline: BookOutline, author: AuthorProfile, coverUr
 
     const authorName = author?.name?.trim() || 'Unknown Author';
 
-    // Build chapter list — only include chapters that have content
-    const chapters = outline.tableOfContents
-        .filter(ch => ch.content && ch.content.trim().length > 0)
-        .map(ch => ({
-            title: ch.title || `Chapter ${ch.chapter}`,
-            content: markdownToEpubHtml(ch.content!),
-            author: authorName,
-        }));
-
-    if (chapters.length === 0) {
-        throw new Error('Cannot generate EPUB: no chapters have written content yet. Please generate content first.');
-    }
+    // Keep every table-of-contents chapter. Incomplete manuscripts are rejected above
+    // so a hole in the middle cannot silently disappear from the published EPUB.
+    const chapters = outline.tableOfContents.map(ch => ({
+        title: ch.title || `Chapter ${ch.chapter}`,
+        content: markdownToEpubHtml(ch.content!),
+        author: authorName,
+    }));
 
     // Build book CSS for a clean, readable e-reader experience
     const bookCss = `
