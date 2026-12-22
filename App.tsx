@@ -32,6 +32,7 @@ import AutoSaveIndicator from './components/shared/AutoSaveIndicator';
 import { GatewaySettingsPanel } from './components/shared/GatewaySettingsPanel';
 import { GatewayConfig, getPreset, loadGatewayConfig, saveGatewayConfig } from './services/gatewayService';
 import { startGatewayAutomation, subscribeGatewayManager } from './services/gatewayManager';
+import { restoredProjectFromFile } from './services/projectFile';
 
 const pageRangeToChapterCount = (pageRange: string): number => {
     const firstNum = parseInt(pageRange.split('-')[0], 10);
@@ -929,6 +930,7 @@ function App() {
         currentStep,
         selectedGenre,
         marketReport,
+        hasViewedReport,
         bookOutline,
         bookCoverUrl,
         authorProfile,
@@ -963,25 +965,25 @@ function App() {
               const data = JSON.parse(result.data);
               
               if (window.confirm("Load this project? Current progress will be overwritten.")) {
-                  // Restore State
-                  if (data.mode) setMode(data.mode);
-                  if (data.currentStep) setCurrentStep(data.currentStep);
-                  if (data.selectedGenre) setSelectedGenre(data.selectedGenre);
-                  if (data.marketReport) setMarketReport(data.marketReport);
-                  if (data.bookOutline) setBookOutline(data.bookOutline);
-                  if (data.bookCoverUrl) setBookCoverUrl(data.bookCoverUrl);
-                  if (data.authorProfile) setAuthorProfile(data.authorProfile);
-                  if (data.kdpMarketingInfo) setKdpMarketingInfo(data.kdpMarketingInfo);
-                  if (data.pagesPerChapter) setPagesPerChapter(data.pagesPerChapter);
-                  if (data.automationPayload) setAutomationPayload(data.automationPayload);
-                  if (data.bookGenre) setBookGenre(data.bookGenre);
-                  if (data.bookBible) setBookBible(data.bookBible);
-                  if (data.researchContext) setResearchContext(data.researchContext);
-                  
+                  const restored = restoredProjectFromFile(data);
+                  setMode(restored.mode);
+                  setCurrentStep(restored.currentStep);
+                  setSelectedGenre(restored.selectedGenre);
+                  setMarketReport(restored.marketReport);
+                  setBookOutline(restored.bookOutline);
+                  setBookCoverUrl(restored.bookCoverUrl);
+                  setAuthorProfile(restored.authorProfile);
+                  setKdpMarketingInfo(restored.kdpMarketingInfo);
+                  setPagesPerChapter(restored.pagesPerChapter);
+                  setAutomationPayload(restored.automationPayload);
+                  setBookGenre(restored.bookGenre);
+                  setBookBible(restored.bookBible);
+                  setResearchContext(restored.researchContext);
+                  setHasViewedReport(restored.hasViewedReport);
+
                   // Reset temporary UI states
                   setError(null);
                   setChapterLoadingStates({});
-                  setHasViewedReport(true); // Assume viewed if loading a project past research
               }
           } else if (result.error) {
               alert(`Failed to load project: ${result.error}`);
