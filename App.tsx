@@ -32,6 +32,7 @@ import AutoSaveIndicator from './components/shared/AutoSaveIndicator';
 import { GatewaySettingsPanel } from './components/shared/GatewaySettingsPanel';
 import { GatewayConfig, getPreset, loadGatewayConfig, saveGatewayConfig } from './services/gatewayService';
 import { startGatewayAutomation, subscribeGatewayManager } from './services/gatewayManager';
+import { mergeHumanizedOutline } from './services/humanizeMerge';
 
 const pageRangeToChapterCount = (pageRange: string): number => {
     const firstNum = parseInt(pageRange.split('-')[0], 10);
@@ -739,14 +740,18 @@ function App() {
     setIsHumanizing(true);
     setError(null);
     try {
+        // Snapshot the manuscript at click time. Humanize can take minutes, and
+        // Review still allows "Edit with AI" on a chapter. Merge onto the latest
+        // outline so a concurrent rewrite is not replaced by this stale pass.
+        const snapshot = bookOutline.tableOfContents.map(chapter => ({ ...chapter }));
+
         // Parallelize humanization if high performance
         if (isHighPerformanceMode) {
              const CONCURRENCY_LIMIT = 5;
-             const chapters = [...bookOutline.tableOfContents];
-             const results = [...chapters];
+             const results = [...snapshot];
              
-             for (let i = 0; i < chapters.length; i += CONCURRENCY_LIMIT) {
-                 const chunk = chapters.slice(i, i + CONCURRENCY_LIMIT);
+             for (let i = 0; i < snapshot.length; i += CONCURRENCY_LIMIT) {
+                 const chunk = snapshot.slice(i, i + CONCURRENCY_LIMIT);
                  const chunkPromises = chunk.map(async (chapter) => {
                      if (chapter.content) {
                          const h = await geminiService.humanizeChapterContent(chapter.content);
@@ -757,18 +762,18 @@ function App() {
                  const chunkResults = await Promise.all(chunkPromises);
                  chunkResults.forEach((res, idx) => { results[i + idx] = res; });
              }
-             setBookOutline({ ...bookOutline, tableOfContents: results });
+             setBookOutline(prev => prev ? mergeHumanizedOutline(prev, snapshot, results) : null);
 
         } else {
             // Sequential Execution: process one chapter at a time
-            const currentChapters = [...bookOutline.tableOfContents];
+            const currentChapters = [...snapshot];
             for (let i = 0; i < currentChapters.length; i++) {
                 if (currentChapters[i].content) {
                     currentChapters[i] = {
                         ...currentChapters[i],
                         content: await geminiService.humanizeChapterContent(currentChapters[i].content!),
                     };
-                    setBookOutline(prev => prev ? { ...prev, tableOfContents: [...currentChapters] } : null);
+                    setBookOutline(prev => prev ? mergeHumanizedOutline(prev, snapshot, currentChapters) : null);
                 }
             }
         }

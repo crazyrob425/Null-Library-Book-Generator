@@ -693,7 +693,7 @@ ${marketingInfo.keywords.join(', ')}
                                 onClick={() => handleOpenEditModal(index)} 
                                 variant="secondary" 
                                 className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 text-sm py-1"
-                                disabled={chapterLoadingStates[chapter.chapter]}
+                                disabled={chapterLoadingStates[chapter.chapter] || isHumanizing || isRegeneratingWithFeedback}
                             >
                                 {chapterLoadingStates[chapter.chapter] ? (
                                     <LoadingSpinner size="sm"/> 
