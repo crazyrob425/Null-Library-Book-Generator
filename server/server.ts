@@ -3,12 +3,31 @@ import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { runAutomation } from './automation-worker';
 import { KdpAutomationPayload, BotUpdate } from '../types';
+import {
+  authorizeAutomationToken,
+  readAutomationTokenFromUrl,
+  requireAutomationToken,
+} from './automationAuth';
 
 const app = express();
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+const AUTOMATION_TOKEN = requireAutomationToken();
+const wss = new WebSocketServer({
+  server,
+  verifyClient: (info, done) => {
+    const presented = readAutomationTokenFromUrl(info.req.url);
+    if (!authorizeAutomationToken(presented, AUTOMATION_TOKEN)) {
+      done(false, 401, 'Unauthorized');
+      return;
+    }
+    done(true);
+  },
+});
 
 const PORT = process.env.PORT || 8080;
+// Local runs stay on loopback. Container hosts that must accept the platform
+// proxy set AUTOMATION_HOST=0.0.0.0; every socket still needs the token.
+const HOST = process.env.AUTOMATION_HOST || '127.0.0.1';
 const isNonEmptyDataUrl = (value: unknown, prefix: string): value is string =>
     typeof value === 'string' && value.trim().startsWith(prefix) && value.includes(',');
 
@@ -87,6 +106,6 @@ wss.on('connection', (ws: WebSocket) => {
     });
 });
 
-server.listen(PORT, () => {
-    console.log(`Server is listening on port ${PORT}`);
+server.listen(Number(PORT), HOST, () => {
+    console.log(`Server is listening on ${HOST}:${PORT}`);
 });

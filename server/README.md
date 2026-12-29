@@ -39,16 +39,20 @@ npx playwright install
 
 The automation worker needs your Amazon KDP credentials to log in. **Do not hardcode these in the source code.** Set them as environment variables.
 
+The server also requires `AUTOMATION_TOKEN`. Every WebSocket client must present the same value as `?token=...`. The process exits on startup if the token is missing, and it listens on `127.0.0.1` unless `AUTOMATION_HOST` is set.
+
 For Linux/macOS:
 ```bash
 export KDP_EMAIL="your-kdp-email@example.com"
 export KDP_PASSWORD="your-super-secret-password"
+export AUTOMATION_TOKEN="replace-with-a-long-random-secret"
 ```
 
 For Windows (Command Prompt):
 ```bash
 set KDP_EMAIL="your-kdp-email@example.com"
 set KDP_PASSWORD="your-super-secret-password"
+set AUTOMATION_TOKEN="replace-with-a-long-random-secret"
 ```
 
 ### 4. Run the Server
@@ -60,7 +64,7 @@ cd /home/runner/work/KDP-E-Book-Generator/KDP-E-Book-Generator
 npx tsx server/server.ts
 ```
 
-You should see the output `Server is listening on port 8080`. The frontend application (when running) can now connect to `ws://localhost:8080`.
+You should see the output `Server is listening on 127.0.0.1:8080`. The frontend application (when running) can now connect to `ws://localhost:8080?token=...` using the same `AUTOMATION_TOKEN`.
 
 ### 5. Validate TypeScript (recommended)
 
@@ -95,7 +99,7 @@ gcloud run deploy kdp-automation-backend \
   --allow-unauthenticated
 ```
 -   `--region`: Choose a region that works best for you.
--   `--allow-unauthenticated`: This makes the service publicly accessible. For a production app, you would want to implement authentication.
+-   `--allow-unauthenticated` lets the browser open a WebSocket. The server still rejects any client that does not present `AUTOMATION_TOKEN`. Do not start the container without that secret.
 
 ### Step 3: Set Secret Environment Variables
 
@@ -109,8 +113,9 @@ Your KDP credentials should not be part of the container. Use Cloud Run's suppor
 
 2.  **Update your Cloud Run service to use these secrets:**
     ```bash
+    echo "replace-with-a-long-random-secret" | gcloud secrets create AUTOMATION_TOKEN --data-file=-
     gcloud run services update kdp-automation-backend \
-      --update-secrets=KDP_EMAIL=KDP_EMAIL:latest,KDP_PASSWORD=KDP_PASSWORD:latest \
+      --update-secrets=KDP_EMAIL=KDP_EMAIL:latest,KDP_PASSWORD=KDP_PASSWORD:latest,AUTOMATION_TOKEN=AUTOMATION_TOKEN:latest \
       --region us-central1
     ```
 This securely mounts your secrets as environment variables inside the running container.

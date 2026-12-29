@@ -11,6 +11,14 @@ import { KdpAutomationPayload, BotUpdate } from '../types';
 
 const DEFAULT_WS_URL = import.meta.env.VITE_AUTOMATION_SERVER_URL ?? 'ws://localhost:8080';
 
+function automationSocketUrl(baseUrl: string): string {
+    const token = (import.meta.env.VITE_AUTOMATION_TOKEN as string | undefined)?.trim();
+    if (!token) return baseUrl;
+    const url = new URL(baseUrl);
+    url.searchParams.set('token', token);
+    return url.toString();
+}
+
 export type AutomationCallback = (update: BotUpdate) => void;
 
 export class KdpAutomationClient {
@@ -29,7 +37,7 @@ export class KdpAutomationClient {
     connect(): Promise<void> {
         return new Promise((resolve, reject) => {
             try {
-                this.ws = new WebSocket(this.wsUrl);
+                this.ws = new WebSocket(automationSocketUrl(this.wsUrl));
                 let settled = false;
 
                 this.ws.onopen = () => {
