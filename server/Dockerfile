@@ -55,5 +55,8 @@ EXPOSE 8080
 
 # Credentials are injected at runtime via Cloud Run Secret Manager (not baked in)
 ENV PORT=8080
+# Cloud Run's proxy reaches the container on all interfaces; the WebSocket
+# still rejects any client that does not present AUTOMATION_TOKEN.
+ENV AUTOMATION_HOST=0.0.0.0
 
 CMD ["node", "server/dist/server/server.js"]
