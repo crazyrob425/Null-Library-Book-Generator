@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { BookOutline, Chapter } from '../../types';
 import Button from '../shared/Button';
 import Card from '../shared/Card';
@@ -8,6 +8,7 @@ import LoadingSpinner from '../shared/LoadingSpinner';
 import Modal from '../shared/Modal';
 import ProofreadingPane from './content/ProofreadingPane';
 import * as geminiService from '../../services/geminiService';
+import { ChapterDraft, chapterDraftChanged } from './content/chapterDraft';
 
 interface ContentGenerationStepProps {
   outline: BookOutline | null;
@@ -17,7 +18,7 @@ interface ContentGenerationStepProps {
   onGenerateImagePrompt: (chapterIndex: number) => void;
   onUpdateImagePrompt: (chapterIndex: number, prompt: string) => void;
   onGenerateIllustration: (chapterIndex: number) => void;
-  onGenerateFullManuscript: () => void;
+  onGenerateFullManuscript: (draft?: ChapterDraft) => void;
   isGeneratingFullManuscript: boolean;
   fullManuscriptGenerationProgress: string;
   onUpdateChapterStyle: (chapterIndex: number, style: string) => void;
@@ -48,7 +49,9 @@ const ContentGenerationStep: React.FC<ContentGenerationStepProps> = ({
   onUpdateChapterStyle,
 }) => {
   const [activeChapterIndex, setActiveChapterIndex] = useState<number | null>(0);
-  const [editedContent, setEditedContent] = useState<string>('');
+  const [editedContent, setEditedContent] = useState<string>(
+    () => outline?.tableOfContents[0]?.content || '',
+  );
   
   // State for Guided Regeneration Modal
   const [isGuidanceModalOpen, setIsGuidanceModalOpen] = useState(false);
@@ -77,10 +80,57 @@ const ContentGenerationStep: React.FC<ContentGenerationStepProps> = ({
     }
   }, [activeChapter?.content]);
 
+  const draftRef = useRef({
+    index: activeChapterIndex,
+    content: editedContent,
+    stored: activeChapter?.content,
+    updateChapterContent,
+  });
+  draftRef.current = {
+    index: activeChapterIndex,
+    content: editedContent,
+    stored: activeChapter?.content,
+    updateChapterContent,
+  };
+
+  const commitActiveDraft = () => {
+    if (activeChapterIndex === null) return;
+    const stored = outline?.tableOfContents[activeChapterIndex]?.content;
+    if (chapterDraftChanged(stored, editedContent)) {
+      updateChapterContent(activeChapterIndex, editedContent);
+    }
+  };
+
+  // Leaving Write unmounts this step. Persist the textarea first so IndexedDB
+  // autosave does not keep the pre-edit chapter. The initializer above seeds
+  // editedContent from chapter 1 so React Strict Mode remounts do not write
+  // an empty buffer over a drafted chapter.
+  useEffect(() => {
+    return () => {
+      const draft = draftRef.current;
+      if (draft.index !== null && chapterDraftChanged(draft.stored, draft.content)) {
+        draft.updateChapterContent(draft.index, draft.content);
+      }
+    };
+  }, []);
+
+  const selectChapter = (index: number) => {
+    if (index === activeChapterIndex) return;
+    commitActiveDraft();
+    setActiveChapterIndex(index);
+  };
+
   const handleSave = () => {
     if (activeChapterIndex !== null) {
       updateChapterContent(activeChapterIndex, editedContent);
     }
+  };
+
+  const handleGenerateFullManuscript = () => {
+    const draft = activeChapterIndex !== null
+      ? { chapterIndex: activeChapterIndex, content: editedContent }
+      : undefined;
+    onGenerateFullManuscript(draft);
   };
 
   const handlePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -252,7 +302,7 @@ const ContentGenerationStep: React.FC<ContentGenerationStepProps> = ({
                     <h3 className="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-violet-300 to-emerald-300 font-serif">AI Grand Master</h3>
                     <p className="text-slate-300 mt-1">Generate the entire manuscript and all illustrations with a single click.</p>
                 </div>
-                <Button onClick={onGenerateFullManuscript} className="px-8 py-3 text-lg">
+                <Button onClick={handleGenerateFullManuscript} className="px-8 py-3 text-lg">
                     <SparklesIcon className="w-6 h-6" />
                     Generate Full Book
                 </Button>
@@ -266,7 +316,7 @@ const ContentGenerationStep: React.FC<ContentGenerationStepProps> = ({
                     {outline.tableOfContents.map((chapter, index) => (
                         <button
                             key={chapter.chapter}
-                            onClick={() => setActiveChapterIndex(index)}
+                            onClick={() => selectChapter(index)}
                             className={`w-full text-left p-3 rounded-md transition-all duration-200 flex items-center gap-3 ${
                                 activeChapterIndex === index 
                                 ? 'bg-violet-600 text-white shadow-lg' 
