@@ -6,6 +6,7 @@ import * as realMarketService from './services/realMarketService';
 import * as storageService from './services/storageService';
 import { getTotalEstimatedTokens } from './services/tokenOptimizer';
 import { extractBibleEntries, embedChapter, clearVectorStore } from './services/ragService';
+import { applyChapterDraft, ChapterDraft } from './components/steps/content/chapterDraft';
 
 import StepIndicator from './components/shared/StepIndicator';
 import PipelineTracker from './components/PipelineTracker';
@@ -641,8 +642,12 @@ function App() {
 
 
   // --- PARALLEL EXECUTION ENGINE ---
-  const handleGenerateFullManuscript = useCallback(async () => {
+  const handleGenerateFullManuscript = useCallback(async (draft?: ChapterDraft) => {
     if (!bookOutline) return;
+    const outlineForRun = applyChapterDraft(bookOutline, draft);
+    if (outlineForRun !== bookOutline) {
+      setBookOutline(outlineForRun);
+    }
     setIsGeneratingFullManuscript(true);
     setFullManuscriptGenerationProgress('Initializing High-Throughput AI Engine...');
     setError(null);
@@ -679,7 +684,7 @@ function App() {
              // Parallel Execution: Run chunks of chapters concurrently
              // 5 concurrent threads is usually safe for paid accounts without hitting rate limits immediately if retries are handled
              const CONCURRENCY_LIMIT = 4; 
-             const chapters = [...bookOutline.tableOfContents];
+             const chapters = [...outlineForRun.tableOfContents];
              const results: Chapter[] = new Array(chapters.length);
              
              for (let i = 0; i < chapters.length; i += CONCURRENCY_LIMIT) {
@@ -698,7 +703,7 @@ function App() {
              }
         } else {
              // Sequential Execution (Old method)
-             let currentToc = [...bookOutline.tableOfContents];
+             let currentToc = [...outlineForRun.tableOfContents];
              for (let i = 0; i < currentToc.length; i++) {
                 setFullManuscriptGenerationProgress(`Processing Chapter ${i + 1} of ${currentToc.length}...`);
                 const updated = await processChapter(currentToc[i], i);
