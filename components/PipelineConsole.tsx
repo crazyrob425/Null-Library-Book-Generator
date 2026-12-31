@@ -8,6 +8,7 @@ import {
   PipelineStageStatus,
 } from '../types';
 import { PipelineRunner, PipelineRunState } from '../services/pipelineRunner';
+import { pipelineCloseNeedsConfirm } from '../services/pipelineCloseGuard';
 import { PIPELINE_STAGES } from '../services/pipelineStages';
 import { GENRE_LANES } from '../services/marketIntel';
 import Button from './shared/Button';
@@ -142,6 +143,15 @@ const PipelineConsole: React.FC<PipelineConsoleProps> = ({ authorProfile, onClos
     setGateInfo(null);
   };
 
+  const requestClose = () => {
+    const prompt = pipelineCloseNeedsConfirm(phase, phase === 'done' && !!finalState);
+    if (prompt && !window.confirm(prompt)) return;
+    if (phase === 'running' || phase === 'gate') {
+      runnerRef.current?.abort('Closed by user');
+    }
+    onClose();
+  };
+
   const completedCount = stageStatuses.filter((s) => s === 'complete').length;
   const totalWords =
     finalState?.outline?.tableOfContents.reduce((a, c) => a + (c.content ? c.content.split(/\s+/).length : 0), 0) ?? 0;
@@ -163,7 +173,7 @@ const PipelineConsole: React.FC<PipelineConsoleProps> = ({ authorProfile, onClos
               </p>
             </div>
           </div>
-          <Button onClick={onClose} variant="secondary">
+          <Button onClick={requestClose} variant="secondary">
             <XIcon className="w-5 h-5" />
           </Button>
         </header>
@@ -386,7 +396,7 @@ const PipelineConsole: React.FC<PipelineConsoleProps> = ({ authorProfile, onClos
                 >
                   Load into workspace
                 </Button>
-                <Button onClick={onClose} variant="secondary">
+                <Button onClick={requestClose} variant="secondary">
                   Close
                 </Button>
               </div>

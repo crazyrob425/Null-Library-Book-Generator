@@ -130,6 +130,23 @@ export class PipelineRunner {
     }
   }
 
+  /** Stop the run at the next stage/chapter boundary and drop any waiting gate. */
+  abort(reason = 'Pipeline cancelled'): void {
+    if (this.state.aborted) return;
+    this.state.aborted = true;
+    this.state.abortReason = reason;
+    for (const [stageId, waiter] of this.gateWaiters) {
+      this.gateWaiters.delete(stageId);
+      waiter(false, reason);
+    }
+  }
+
+  private throwIfAborted(): void {
+    if (this.state.aborted) {
+      throw new Error(this.state.abortReason ?? 'Pipeline cancelled');
+    }
+  }
+
   private gate(stageId: string, summary: string): Promise<void> {
     const stage = PIPELINE_STAGES.find((s) => s.id === stageId)!;
     return new Promise<void>((resolve, reject) => {
@@ -173,16 +190,21 @@ export class PipelineRunner {
         this.cb.onStageStart?.(def);
         this.log(`—— Stage ${i + 1}/12: ${def.name} ——`);
         await stages[i]();
+        this.throwIfAborted();
         this.cb.onStageComplete?.(def);
       }
       if (!this.state.aborted) {
         this.log('Pipeline complete.');
         this.cb.onDone?.(this.state);
+      } else {
+        const reason = this.state.abortReason ?? 'Pipeline cancelled';
+        this.log(`Pipeline aborted: ${reason}`);
+        this.cb.onAbort?.(reason);
       }
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       this.state.aborted = true;
-      this.state.abortReason = reason;
+      this.state.abortReason = this.state.abortReason ?? reason;
       this.log(`Pipeline aborted: ${reason}`);
       this.cb.onAbort?.(reason);
     }
@@ -265,8 +287,10 @@ export class PipelineRunner {
     const lengthGuidance = `approximately ${targetWords.toLocaleString()} words`;
 
     for (const ch of outline.tableOfContents) {
+      this.throwIfAborted();
       this.log(`Drafting chapter ${ch.chapter}: ${ch.title}`);
       const plan = await geminiService.generateScenePlan(ch.title, ch.summary, this.options.bookGenre, outline.bookBible);
+      this.throwIfAborted();
       ch.content = await geminiService.generateChapterContent(ch.title, `${ch.summary}\n\nScene plan:\n${plan}`, lengthGuidance);
     }
     const missing = outline.tableOfContents.filter((c) => !c.content);
@@ -277,6 +301,7 @@ export class PipelineRunner {
   private async stageHumanizationPass(): Promise<void> {
     const outline = this.outlineOrThrow();
     for (const ch of outline.tableOfContents) {
+      this.throwIfAborted();
       this.log(`Humanizing chapter ${ch.chapter}`);
       ch.content = await geminiService.humanizeChapterContent(ch.content!);
     }
@@ -287,6 +312,7 @@ export class PipelineRunner {
     const outline = this.outlineOrThrow();
     let bible = outline.bookBible ?? { characters: [], locations: [], keyEvents: [], themes: [] };
     for (const ch of outline.tableOfContents) {
+      this.throwIfAborted();
       bible = await extractBibleEntries(ch.content!, ch.chapter, bible, outline.title);
     }
     outline.bookBible = bible;
@@ -301,8 +327,10 @@ export class PipelineRunner {
   private async stageEditingLadder(): Promise<void> {
     const outline = this.outlineOrThrow();
     for (const ch of outline.tableOfContents) {
+      this.throwIfAborted();
       this.log(`Editing chapter ${ch.chapter}`);
       const critique = await geminiService.generateLiteraryCritique(ch.title, ch.content!, outline);
+      this.throwIfAborted();
       ch.content = await geminiService.applyLiteraryCritique(ch.title, ch.content!, critique);
     }
   }
