@@ -252,7 +252,12 @@ const ContentGenerationStep: React.FC<ContentGenerationStepProps> = ({
                     <h3 className="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-violet-300 to-emerald-300 font-serif">AI Grand Master</h3>
                     <p className="text-slate-300 mt-1">Generate the entire manuscript and all illustrations with a single click.</p>
                 </div>
-                <Button onClick={onGenerateFullManuscript} className="px-8 py-3 text-lg">
+                <Button
+                    onClick={onGenerateFullManuscript}
+                    disabled={Object.values(chapterLoadingStates).some(Boolean)}
+                    className="px-8 py-3 text-lg"
+                    title={Object.values(chapterLoadingStates).some(Boolean) ? 'Wait for the current chapter to finish generating.' : undefined}
+                >
                     <SparklesIcon className="w-6 h-6" />
                     Generate Full Book
                 </Button>
