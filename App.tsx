@@ -6,6 +6,7 @@ import * as realMarketService from './services/realMarketService';
 import * as storageService from './services/storageService';
 import { getTotalEstimatedTokens } from './services/tokenOptimizer';
 import { extractBibleEntries, embedChapter, clearVectorStore } from './services/ragService';
+import { mergeGeneratedToc } from './services/manuscriptMerge';
 
 import StepIndicator from './components/shared/StepIndicator';
 import PipelineTracker from './components/PipelineTracker';
@@ -63,6 +64,10 @@ function App() {
   const [pagesPerChapter, setPagesPerChapter] = useState<string>('3-5 pages (medium)');
   const [bookCoverUrl, setBookCoverUrl] = useState<string | null>(null);
   const [chapterLoadingStates, setChapterLoadingStates] = useState<{[key: number]: boolean}>({});
+  const bookOutlineRef = useRef<BookOutline | null>(null);
+  const chapterLoadingStatesRef = useRef<{[key: number]: boolean}>({});
+  bookOutlineRef.current = bookOutline;
+  chapterLoadingStatesRef.current = chapterLoadingStates;
   const [isRegeneratingTitle, setIsRegeneratingTitle] = useState(false);
   const [isHumanizing, setIsHumanizing] = useState(false);
   const [isGeneratingKdpMarketing, setIsGeneratingKdpMarketing] = useState(false);
@@ -445,6 +450,8 @@ function App() {
   const handleGenerateChapter = useCallback(async (chapterIndex: number, currentContent?: string, instructions?: string) => {
     if (!bookOutline) return;
     const chapter = bookOutline.tableOfContents[chapterIndex];
+    const previousContent = chapter.content;
+    const isInitialGeneration = !(currentContent && currentContent.trim().length > 0);
     setChapterLoadingStates(prev => ({...prev, [chapter.chapter]: true}));
     setError(null);
 
@@ -502,6 +509,17 @@ function App() {
     } catch (e) {
         console.error(e);
         setError(`Failed to generate content for Chapter ${chapter.chapter}.`);
+        // Streaming writes partial tokens into the outline. If the initial
+        // generation then fails, drop that fragment so later steps do not
+        // treat a truncated chapter as finished prose.
+        if (isInitialGeneration) {
+            setBookOutline(prev => {
+                if (!prev) return null;
+                const newToc = [...prev.tableOfContents];
+                newToc[chapterIndex] = { ...newToc[chapterIndex], content: previousContent };
+                return { ...prev, tableOfContents: newToc };
+            });
+        }
     } finally {
         setChapterLoadingStates(prev => ({...prev, [chapter.chapter]: false}));
     }
@@ -642,14 +660,35 @@ function App() {
 
   // --- PARALLEL EXECUTION ENGINE ---
   const handleGenerateFullManuscript = useCallback(async () => {
-    if (!bookOutline) return;
+    const startingOutline = bookOutlineRef.current;
+    if (!startingOutline) return;
     setIsGeneratingFullManuscript(true);
     setFullManuscriptGenerationProgress('Initializing High-Throughput AI Engine...');
     setError(null);
 
+    const snapshotToc = startingOutline.tableOfContents.map(chapter => ({ ...chapter }));
+
+    const waitForChapterIdle = async (chapterNumber: number) => {
+        while (chapterLoadingStatesRef.current[chapterNumber]) {
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
+    };
+
+    const applyGeneratedToc = (generatedToc: Array<Chapter | undefined>) => {
+        setBookOutline(prev => {
+            if (!prev) return null;
+            return {
+                ...prev,
+                tableOfContents: mergeGeneratedToc(prev.tableOfContents, snapshotToc, generatedToc),
+            };
+        });
+    };
+
     // Helper to process a single chapter fully
     const processChapter = async (chapter: Chapter, index: number): Promise<Chapter> => {
-        let updatedChapter = { ...chapter };
+        await waitForChapterIdle(chapter.chapter);
+        const latest = bookOutlineRef.current?.tableOfContents[index] ?? chapter;
+        let updatedChapter = { ...latest };
 
         try {
              // 1. Content
@@ -679,7 +718,7 @@ function App() {
              // Parallel Execution: Run chunks of chapters concurrently
              // 5 concurrent threads is usually safe for paid accounts without hitting rate limits immediately if retries are handled
              const CONCURRENCY_LIMIT = 4; 
-             const chapters = [...bookOutline.tableOfContents];
+             const chapters = [...snapshotToc];
              const results: Chapter[] = new Array(chapters.length);
              
              for (let i = 0; i < chapters.length; i += CONCURRENCY_LIMIT) {
@@ -693,17 +732,17 @@ function App() {
                      results[i + idx] = res;
                  });
                  
-                 // Update state incrementally so user sees progress
-                 setBookOutline(prev => prev ? { ...prev, tableOfContents: [...results].map((r, idx) => r || prev.tableOfContents[idx]) } : null);
+                 // Merge into the live outline so a chapter that finished
+                 // streaming after the snapshot is not overwritten.
+                 applyGeneratedToc(results);
              }
         } else {
              // Sequential Execution (Old method)
-             let currentToc = [...bookOutline.tableOfContents];
-             for (let i = 0; i < currentToc.length; i++) {
-                setFullManuscriptGenerationProgress(`Processing Chapter ${i + 1} of ${currentToc.length}...`);
-                const updated = await processChapter(currentToc[i], i);
-                currentToc[i] = updated;
-                setBookOutline(prev => prev ? { ...prev, tableOfContents: [...currentToc] } : null);
+             const currentToc: Array<Chapter | undefined> = new Array(snapshotToc.length);
+             for (let i = 0; i < snapshotToc.length; i++) {
+                setFullManuscriptGenerationProgress(`Processing Chapter ${i + 1} of ${snapshotToc.length}...`);
+                currentToc[i] = await processChapter(snapshotToc[i], i);
+                applyGeneratedToc(currentToc);
              }
         }
 
@@ -714,7 +753,7 @@ function App() {
         setIsGeneratingFullManuscript(false);
         setFullManuscriptGenerationProgress('');
     }
-  }, [bookOutline, pagesPerChapter, isHighPerformanceMode]);
+  }, [pagesPerChapter, isHighPerformanceMode]);
 
   const handleGenerateCover = useCallback(async () => {
     if (!bookOutline || !authorProfile?.name) {
